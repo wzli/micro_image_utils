@@ -66,28 +66,37 @@ typedef struct {
 #define IMG_VALID_PADDING(DST, SRC, KERNEL) \
     IMG_SET_SIZE(DST, (SRC).size.x - (KERNEL).size.x + 1, (SRC).size.y - (KERNEL).size.y + 1)
 
-#define IMG_CONVOLUTION(DST, SRC, KERNEL, SCALE, CLAMP_MIN, CLAMP_MAX)         \
-    do {                                                                       \
-        IMG_VALID_PADDING(DST, SRC, KERNEL);                                   \
-        FOR_EACH_PIXEL(DST) {                                                  \
-            int32_t value = 0;                                                 \
-            IMG_PIXEL_WEIGHTED_SUM(value, KERNEL, SRC, row, col);              \
-            PIXEL(DST, row, col) = CLAMP(value * SCALE, CLAMP_MIN, CLAMP_MAX); \
-        }                                                                      \
+#define IMG_CONVOLUTION(DST, SRC, KERNEL, SCALE, CLAMP_MIN, CLAMP_MAX)     \
+    do {                                                                   \
+        const int16_t img_dst_w = (SRC).size.x - (KERNEL).size.x + 1;      \
+        const int16_t img_dst_h = (SRC).size.y - (KERNEL).size.y + 1;      \
+        for (int16_t row = 0; row < img_dst_h; ++row) {                    \
+            for (int16_t col = 0; col < img_dst_w; ++col) {                \
+                int32_t value = 0;                                         \
+                IMG_PIXEL_WEIGHTED_SUM(value, KERNEL, SRC, row, col);      \
+                (DST).data[row * img_dst_w + col] =                        \
+                        CLAMP(value * SCALE, CLAMP_MIN, CLAMP_MAX);        \
+            }                                                              \
+        }                                                                  \
+        IMG_SET_SIZE(DST, img_dst_w, img_dst_h);                           \
     } while (0)
 
 #define IMG_REDUCE_FILTER(DST, SRC, BLOCK_SIZE, REDUCE_FUNC)                             \
     do {                                                                                 \
-        (DST).size = (SRC).size;                                                         \
-        (DST).size.x -= (BLOCK_SIZE) -1;                                                 \
-        FOR_EACH_PIXEL(DST) {                                                            \
-            PIXEL(DST, row, col) = PIXEL(SRC, row, col);                                 \
-            for (int16_t index = 1; index < (BLOCK_SIZE); ++index) {                     \
-                PIXEL(DST, row, col) =                                                   \
-                        REDUCE_FUNC(PIXEL(DST, row, col), PIXEL(SRC, row, col + index)); \
+        const int16_t img_src_w = (SRC).size.x;                                          \
+        const int16_t img_src_h = (SRC).size.y;                                          \
+        const int16_t img_dst_w = img_src_w - ((BLOCK_SIZE) - 1);                        \
+        for (int16_t row = 0; row < img_src_h; ++row) {                                  \
+            for (int16_t col = 0; col < img_dst_w; ++col) {                              \
+                (DST).data[row * img_dst_w + col] = (SRC).data[row * img_src_w + col];   \
+                for (int16_t index = 1; index < (BLOCK_SIZE); ++index) {                 \
+                    (DST).data[row * img_dst_w + col] = REDUCE_FUNC(                     \
+                            (DST).data[row * img_dst_w + col],                           \
+                            (SRC).data[row * img_src_w + col + index]);                  \
+                }                                                                        \
             }                                                                            \
         }                                                                                \
-        (DST).size.y -= (BLOCK_SIZE) -1;                                                 \
+        IMG_SET_SIZE(DST, img_dst_w, img_src_h - ((BLOCK_SIZE) - 1));                    \
         FOR_EACH_PIXEL(DST) {                                                            \
             for (int16_t index = 1; index < (BLOCK_SIZE); ++index) {                     \
                 PIXEL(DST, row, col) =                                                   \
@@ -128,12 +137,15 @@ typedef struct {
     } else                                                    \
         break
 
-#define IMG_FLIP(DST, SRC, F_ROW, F_COL)                                         \
-    if (&(DST) != &(SRC)) {                                                      \
-        (DST).size = (SRC).size;                                                 \
-        FOR_EACH_PIXEL(SRC) { PIXEL(DST, row, col) = PIXEL(SRC, F_ROW, F_COL); } \
-    } else                                                                       \
-        IMG_FLIP_INPLACE(SRC, F_ROW, F_COL)
+#define IMG_FLIP(DST, SRC, F_ROW, F_COL)                                             \
+    do {                                                                             \
+        (DST).size = (SRC).size;                                                     \
+        if ((DST).data != (SRC).data) {                                              \
+            FOR_EACH_PIXEL(SRC) { PIXEL(DST, row, col) = PIXEL(SRC, F_ROW, F_COL); } \
+        } else {                                                                     \
+            IMG_FLIP_INPLACE(SRC, F_ROW, F_COL);                                     \
+        }                                                                            \
+    } while (0)
 
 #define IMG_VFLIP(DST, SRC) IMG_FLIP(DST, SRC, (SRC).size.y - 1 - row, col)
 #define IMG_HFLIP(DST, SRC) IMG_FLIP(DST, SRC, row, (SRC).size.x - 1 - col)
@@ -144,13 +156,14 @@ typedef struct {
     } else                              \
         IMG_SET_SIZE(DST, 0, 0)
 
-#define IMG_NORMALIZE_RANGE(DST, SRC, MIN, MAX)                                           \
-    do {                                                                                  \
-        (DST).size = (SRC).size;                                                          \
-        FOR_EACH_PIXEL(SRC) {                                                             \
-            int32_t val = ((PIXEL(SRC, row, col) - (MIN)) * UINT8_MAX) / ((MAX) - (MIN)); \
-            PIXEL(DST, row, col) = CLAMP(val, 0, UINT8_MAX);                              \
-        }                                                                                 \
+#define IMG_NORMALIZE_RANGE(DST, SRC, MIN, MAX)                                              \
+    do {                                                                                     \
+        (DST).size = (SRC).size;                                                             \
+        FOR_EACH_PIXEL(SRC) {                                                                \
+            int64_t val = (((int64_t) PIXEL(SRC, row, col) - (int64_t) (MIN)) * UINT8_MAX) / \
+                          ((int64_t) (MAX) - (int64_t) (MIN));                               \
+            PIXEL(DST, row, col) = CLAMP(val, 0, UINT8_MAX);                                 \
+        }                                                                                    \
     } while (0)
 
 #define IMG_NORMALIZE(DST, SRC)                                  \
