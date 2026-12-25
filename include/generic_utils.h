@@ -4,12 +4,12 @@
 #define SGN(X) (((X) > 0) - ((X) < 0))
 #define ABS(X) ((X) < 0 ? -(X) : (X))
 #define SQR(X) ((X) * (X))
-#define CUBE(X) ((x) * (X) * (X))
+#define CUBE(X) ((X) * (X) * (X))
 #define MAX(X, Y) ((X) > (Y) ? (X) : (Y))
 #define MIN(X, Y) ((X) < (Y) ? (X) : (Y))
 #define CLAMP(X, MIN, MAX) ((X) < (MIN) ? (MIN) : (X) > (MAX) ? (MAX) : (X))
 #define IS_SIGNED(Type) ((Type) -1 < 0x7F)
-#define IS_POWER_OF_TWO(X) !(X & (X - 1))
+#define IS_POWER_OF_TWO(X) (((X) != 0) && (((X) & ((X) - 1)) == 0))
 
 #define SWAP(X, Y)                                                      \
     do {                                                                \

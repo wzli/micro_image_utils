@@ -17,7 +17,7 @@ COMMONFLAGS = -Wall -Wextra -Wpedantic
 ifeq ($(mode), debug)
     COMMONFLAGS += -Og -g -DDEBUG
 else
-    COMMONFLAGS += -Ofast -DNDEBUG
+    COMMONFLAGS += -O3 -DNDEBUG
 endif
 
 CFLAGS ?= -std=c99 -Werror=double-promotion $(COMMONFLAGS)
